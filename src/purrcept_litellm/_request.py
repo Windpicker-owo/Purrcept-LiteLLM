@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from purrcept_core.models import (
+    AudioBlock,
     CacheMode,
     ContentBlock,
     ImageBlock,
@@ -321,6 +322,19 @@ def _content_value(
                 {
                     "type": "image_url",
                     "image_url": {"url": _image_url(block)},
+                }
+            )
+        elif isinstance(block, AudioBlock):
+            # Audio remains native evidence; a label is not a substitute transcript.
+            if block.alt_text:
+                content.append({"type": "text", "text": block.alt_text})
+            content.append(
+                {
+                    "type": "input_audio",
+                    "input_audio": {
+                        "data": base64.b64encode(block.source.data).decode("ascii"),
+                        "format": "wav" if block.source.media_type == "audio/wav" else "mp3",
+                    },
                 }
             )
         else:
