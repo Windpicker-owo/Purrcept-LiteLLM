@@ -201,6 +201,53 @@ async def test_async_stream_maps_text_tool_fragments_usage_and_completion() -> N
     assert events[-1].response is response
 
 
+@pytest.mark.parametrize(
+    ("standard_fields", "expected_cached"),
+    [
+        ({}, 8),
+        ({"prompt_tokens_details": {"cached_tokens": 0}}, 0),
+        ({"cache_read_input_tokens": 0}, 0),
+    ],
+)
+async def test_deepseek_final_chunk_reports_cache_usage_without_double_counting(
+    standard_fields: dict[str, object], expected_cached: int
+) -> None:
+    """DeepSeek supplies total usage on the terminal choice, not as a delta."""
+
+    chunks: tuple[object, ...] = (
+        {"choices": [{"delta": {"content": "ok"}, "finish_reason": None}], "usage": None},
+        {
+            "choices": [{"delta": {"content": None}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 11,
+                "completion_tokens": 7,
+                "prompt_cache_hit_tokens": 8,
+                "prompt_cache_miss_tokens": 3,
+                "total_tokens": 18,
+                **standard_fields,
+            },
+        },
+    )
+    backend = LiteLLMBackend(completion=CaptureCompletion(ChunkStream(chunks)))
+    events: list[object] = []
+
+    response = await backend.generate(
+        ModelRequest((Message.user("hello"),)),
+        model="openai/deepseek",
+        emit=events.append,
+    )
+
+    updates = [event.usage for event in events if isinstance(event, UsageUpdate)]
+    assert updates == [response.usage]
+    assert response.usage is not None
+    assert response.usage.cached_input_tokens == expected_cached
+    assert response.usage.input_tokens == 11
+    assert response.usage.output_tokens == 7
+    assert response.usage.total_tokens == 18
+    assert response.usage.cache_write_input_tokens == 0
+    assert isinstance(events[-1], ModelStreamCompleted)
+
+
 async def test_usage_only_stream_chunk_still_starts_and_completes() -> None:
     completion = CaptureCompletion(
         ChunkStream(

@@ -68,6 +68,10 @@ async def main() -> None:
 
 完整的自动工具循环见 [`examples/02_tool_loop.py`](examples/02_tool_loop.py)。
 
+模型返回的工具参数文本统一通过 `json_repair` 修复，普通响应与完整流式组装共用此边界。
+原始流片段保持原样；修复后必须是 JSON 对象，工具 Schema 和执行权限仍由 Core/宿主校验。
+多个对象不会任选其一，供应商标记达到输出 token 上限的工具调用直接报错，不补全为可执行调用。
+
 ## 配置边界
 
 运行时拥有后端和凭据：
@@ -185,6 +189,11 @@ Core 的稳定协议。
 - reminder（含 `INSTRUCTIONS` 前置与 `TAIL` / `AUTO` 尾部）从不打显式缓存标记。它们是
   请求局部、常常易变的控制文本；标记它们只会制造几乎不会命中的 cache write。
 - `cache="disabled"` 不添加任何 `cache_control`。
+- 缓存用量优先读取 `cache_read_input_tokens`，其次读取
+  `prompt_tokens_details.cached_tokens`；两者都没有有效计数时，兼容 DeepSeek 原生
+  `prompt_cache_hit_tokens`。明确返回的 `0` 不会被回退值覆盖。缓存命中是输入 token
+  的子集，不会重复加到 `prompt_tokens`，未命中也不会记作缓存写入。流式和普通响应
+  使用相同映射；字段语义见 [DeepSeek 缓存说明](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。
 - strict cache 默认拒绝。只有确认目标 Provider 兼容后，才设置
   `allow_strict_prompt_cache=True`。
 - LiteLLM Chat Completions 没有统一、可靠的服务器 continuation 句柄，因此

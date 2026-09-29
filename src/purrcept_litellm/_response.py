@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
+from json_repair import loads as repair_json_loads
 from purrcept_core.models import (
     FinishReason,
     JsonValue,
@@ -79,7 +80,11 @@ def convert_response(raw: object, *, requested_model: str) -> ModelResponse:
     content = _response_text(read(message, "content", None))
     if content is not None:
         blocks.append(TextBlock(content))
-    blocks.extend(_tool_calls(read(message, "tool_calls", None)))
+    raw_tools = read(message, "tool_calls", None)
+    if raw_tools and _finish_reason(read(choice, "finish_reason", None)) is FinishReason.LENGTH:
+        # Syntax repair cannot recover instructions the provider did not finish generating.
+        raise _invalid_response("tool arguments reached the output token limit")
+    blocks.extend(_tool_calls(raw_tools))
     if not blocks:
         blocks.append(TextBlock(""))
 
@@ -193,6 +198,8 @@ class StreamAccumulator:
 
         if not self._seen:
             raise _invalid_response("the streaming response produced no chunks")
+        if self._tools and self._finish is FinishReason.LENGTH:
+            raise _invalid_response("tool arguments reached the output token limit")
         blocks: list[ReasoningBlock | TextBlock | ToolCallBlock] = []
         reasoning = "".join(self._reasoning)
         if reasoning:
@@ -321,6 +328,12 @@ def _tool_calls(value: object) -> tuple[ToolCallBlock, ...]:
 
 
 def _arguments_object(value: object) -> Mapping[str, JsonValue]:
+    """Repair complete model argument text, then enforce the JSON object boundary.
+
+    Both ordinary responses and assembled streams use this path. Repair does not
+    validate a tool's schema or grant execution permission; the Core tool layer
+    retains those checks. Stream fragments remain unchanged until assembly.
+    """
     if isinstance(value, Mapping):
         projected = json_object(cast(object, value))
         return projected
@@ -329,9 +342,9 @@ def _arguments_object(value: object) -> Mapping[str, JsonValue]:
     if not isinstance(value, str):
         raise _invalid_response("tool arguments must be a JSON object or string")
     try:
-        parsed: object = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise _invalid_response("tool arguments are not valid JSON") from error
+        parsed: object = repair_json_loads(value)
+    except (TypeError, ValueError) as error:
+        raise _invalid_response("tool arguments could not be repaired as JSON") from error
     if not isinstance(parsed, Mapping):
         raise _invalid_response("tool arguments JSON must decode to an object")
     return json_object(cast(object, parsed))
@@ -370,13 +383,20 @@ def _finish_reason(value: object) -> FinishReason:
 
 
 def _usage(value: object) -> TokenUsage | None:
+    """Normalize provider counts without adding cache hits to prompt totals."""
+
     if value is None:
         return None
     prompt_details = read(value, "prompt_tokens_details", None)
     completion_details = read(value, "completion_tokens_details", None)
-    cached = integer(read(value, "cache_read_input_tokens", MISSING))
-    if cached == 0 and prompt_details is not None:
-        cached = integer(read(prompt_details, "cached_tokens", 0))
+    # Compatibility: OpenAI-compatible gateways can retain DeepSeek's native
+    # cache counter without LiteLLM's normalized fields. An explicit standard
+    # zero remains authoritative; -1 is only a local missing/invalid sentinel.
+    cached = integer(read(value, "cache_read_input_tokens", MISSING), default=-1)
+    if cached < 0:
+        cached = integer(read(prompt_details, "cached_tokens", MISSING), default=-1)
+    if cached < 0:
+        cached = integer(read(value, "prompt_cache_hit_tokens", 0))
     cache_write = integer(read(value, "cache_creation_input_tokens", 0))
     reasoning = integer(read(value, "reasoning_tokens", MISSING))
     if reasoning == 0 and completion_details is not None:

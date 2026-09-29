@@ -24,6 +24,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
+  "json-repair>=0.58,<1",
   "litellm>=1.100.0,<2",
   "purrcept_core>=0.5.1,<0.6.0",
 ]

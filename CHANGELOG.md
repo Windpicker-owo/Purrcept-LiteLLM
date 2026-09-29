@@ -4,6 +4,10 @@ All notable changes to `purrcept_litellm` are documented here.
 
 ## Unreleased
 
+- Normalize DeepSeek's native `prompt_cache_hit_tokens` when standard cache
+  counters are unavailable, for both final responses and streamed usage. Preserve
+  explicit standard zero counts and avoid counting cache hits twice in input totals.
+
 ## 0.1.3 - 2026-09-08
 
 - Publish validated wheel and source distributions automatically when a GitHub Release
