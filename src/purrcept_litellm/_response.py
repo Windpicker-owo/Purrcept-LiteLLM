@@ -373,40 +373,17 @@ class _StreamingTool:
         return self.name
 
 
-def synthetic_stream_events(
-    response: ModelResponse, *, include_start: bool = True, include_tools: bool = True
-) -> tuple[ModelStreamEvent, ...]:
-    """Complete the lifecycle of an already converted final response.
+def synthetic_stream_events(response: ModelResponse) -> tuple[ModelStreamEvent, ...]:
+    """Finish a final-value lifecycle after its original parameters were observed.
 
-    A backend that observed the original final value before conversion excludes
-    start and tool events here. That prevents duplicate parameters and avoids
-    replacing original text with serialization of repaired executable values.
+    ``convert_response`` already emitted start and tool observations before
+    validation. This stage only delivers successful text, usage and completion,
+    so repaired executable values cannot replace the original tool material.
     """
 
     events: list[ModelStreamEvent] = []
-    if include_start:
-        events.append(
-            ModelStreamStarted(
-                model=response.model,
-                response_id=response.response_id,
-                provider_metadata=response.provider_metadata,
-            )
-        )
     if response.text:
         events.append(TextDelta(response.text))
-    for index, tool in enumerate(response.tool_calls if include_tools else ()):
-        events.append(
-            ToolCallDelta(
-                index,
-                json.dumps(
-                    dict(tool.arguments),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
-                tool_call_id=tool.id,
-                name=tool.name,
-            )
-        )
     if response.usage is not None:
         events.append(UsageUpdate(response.usage))
     events.append(ModelStreamCompleted(response))

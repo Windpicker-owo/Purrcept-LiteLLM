@@ -162,9 +162,7 @@ class LiteLLMBackend:
 
             response = convert_response(raw, requested_model=model, emit=emit)
             if emit is not None:
-                for event in synthetic_stream_events(
-                    response, include_start=False, include_tools=False
-                ):
+                for event in synthetic_stream_events(response):
                     emit(event)
             return response
         except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
