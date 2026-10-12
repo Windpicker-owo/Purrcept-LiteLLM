@@ -5,6 +5,10 @@ and optional continuation state are mapped independently. Reasoning fragments
 are retained in the final assistant message so a later request can replay the
 provider's complete turn. Readable reasoning also emits a distinct reasoning
 channel; it never appears in assistant answer text-delta events.
+
+Tool parameter observations retain SDK-visible material before JSON repair.
+Final responses attach representation and tool identity metadata; the caller
+owns persistence, evidence limits and correlation between separate attempts.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from purrcept_core.models import (
     Message,
     MessageRole,
     ModelContinuation,
+    ModelEventSink,
     ModelRequestError,
     ModelResponse,
     ModelStreamCompleted,
@@ -38,6 +43,7 @@ from purrcept_core.models import (
 
 from ._values import (
     MISSING,
+    freeze_json_object,
     integer,
     json_object,
     json_value,
@@ -47,6 +53,7 @@ from ._values import (
 )
 
 _CONTINUATION_FIELD = "purrcept_continuation"
+_ARGUMENT_EVIDENCE_FIELD = "purrcept_tool_arguments"
 
 
 def _empty_metadata() -> dict[str, JsonValue]:
@@ -65,13 +72,46 @@ def _empty_arguments() -> list[str]:
     return []
 
 
-def convert_response(raw: object, *, requested_model: str) -> ModelResponse:
-    """Convert one non-streaming LiteLLM response."""
+def convert_response(
+    raw: object, *, requested_model: str, emit: ModelEventSink | None = None
+) -> ModelResponse:
+    """Observe available tool parameters, then convert one final LiteLLM value.
+
+    Observations precede repair and structural rejection so a failing response
+    still leaves the caller its SDK-visible arguments. Object parameters are
+    marked as objects in metadata; their event text is a JSON projection, not
+    provider-authored text. Conversion and repair semantics remain independent
+    of whether an observer is installed.
+    """
 
     choice = _first_choice(raw)
     message = read(choice, "message", MISSING)
     if message is MISSING:
         raise _invalid_response("the first choice has no message")
+
+    raw_tools = read(message, "tool_calls", None)
+    finish = _finish_reason(read(choice, "finish_reason", None))
+    metadata, continuation = _provider_metadata(raw)
+    evidence, parameter_events = _nonstream_tool_evidence(
+        raw_tools, generation_complete=finish is not FinishReason.LENGTH
+    )
+    if evidence:
+        metadata[_ARGUMENT_EVIDENCE_FIELD] = {"source": "litellm", "calls": evidence}
+    response_id = non_empty_string(read(raw, "id", None))
+    response_model = non_empty_string(read(raw, "model", None)) or requested_model
+
+    # Ordering: emit the available material before any repair or length check.
+    # The terminal event is still emitted only after a valid response exists.
+    if emit is not None:
+        emit(
+            ModelStreamStarted(
+                model=response_model,
+                response_id=response_id,
+                provider_metadata=metadata,
+            )
+        )
+        for event in parameter_events:
+            emit(event)
 
     blocks: list[ReasoningBlock | TextBlock | ToolCallBlock] = []
     reasoning = _reasoning_text(message)
@@ -80,8 +120,7 @@ def convert_response(raw: object, *, requested_model: str) -> ModelResponse:
     content = _response_text(read(message, "content", None))
     if content is not None:
         blocks.append(TextBlock(content))
-    raw_tools = read(message, "tool_calls", None)
-    if raw_tools and _finish_reason(read(choice, "finish_reason", None)) is FinishReason.LENGTH:
+    if raw_tools and finish is FinishReason.LENGTH:
         # Syntax repair cannot recover instructions the provider did not finish generating.
         raise _invalid_response("tool arguments reached the output token limit")
     blocks.extend(_tool_calls(raw_tools))
@@ -89,18 +128,91 @@ def convert_response(raw: object, *, requested_model: str) -> ModelResponse:
         blocks.append(TextBlock(""))
 
     usage = _usage(read(raw, "usage", None))
-    response_id = non_empty_string(read(raw, "id", None))
-    response_model = non_empty_string(read(raw, "model", None)) or requested_model
-    metadata, continuation = _provider_metadata(raw)
     return ModelResponse(
         Message(MessageRole.ASSISTANT, tuple(blocks)),
         usage=usage,
-        finish_reason=_finish_reason(read(choice, "finish_reason", None)),
+        finish_reason=finish,
         model=response_model,
         response_id=response_id,
         continuation=continuation,
         provider_metadata=metadata,
     )
+
+
+def _nonstream_tool_evidence(
+    raw_tools: object, *, generation_complete: bool
+) -> tuple[list[JsonValue], tuple[ToolCallDelta, ...]]:
+    """Separate observed representation from the later executable argument object.
+
+    JSON-representable scalars and arrays remain evidence even though they cannot
+    become executable argument objects. Missing and non-JSON values are marked
+    unavailable, and one malformed tool does not prevent observing its neighbors.
+    The existing converter owns rejection and defaulting of executable values.
+    """
+    records: list[JsonValue] = []
+    events: list[ToolCallDelta] = []
+    for index, raw_tool in enumerate(sequence(raw_tools)):
+        function = read(raw_tool, "function", None)
+        arguments = read(function, "arguments", MISSING)
+        provider_id = non_empty_string(read(raw_tool, "id", None))
+        tool_id = provider_id or f"litellm-tool-{index}"
+        name = non_empty_string(read(function, "name", None))
+        record: dict[str, JsonValue] = {
+            "index": index,
+            "tool_call_id": tool_id,
+            "provider_tool_call_id": provider_id,
+            "input_form": _argument_form(arguments),
+            "generation_complete": generation_complete,
+        }
+        observed_value, unavailable_reason = _argument_snapshot(arguments)
+        if unavailable_reason is None:
+            record["arguments"] = observed_value
+        else:
+            record["unavailable_reason"] = unavailable_reason
+        if isinstance(arguments, (str, Mapping)) or arguments is None:
+            events.append(
+                ToolCallDelta(
+                    index,
+                    _arguments_fragment(cast(object, arguments)),
+                    tool_call_id=tool_id,
+                    name=name,
+                )
+            )
+        records.append(record)
+    return records, tuple(events)
+
+
+def _argument_snapshot(value: object) -> tuple[JsonValue | None, str | None]:
+    """Preserve representable data without dropping invalid children or using repr.
+
+    The existing JSON freezer validates this evidence boundary independently of
+    executable argument conversion. Its cast marks the proposed JSON shape, not
+    acceptance: validation still rejects non-finite, cyclic and non-JSON values.
+    """
+    if value is MISSING:
+        return None, "missing"
+    try:
+        snapshot = freeze_json_object(
+            {"value": cast(JsonValue, value)}, field_name="tool arguments"
+        )
+    except TypeError:
+        return None, "not_json_representable"
+    except ValueError:
+        return None, "non_finite_or_cyclic_value"
+    return snapshot["value"], None
+
+
+def _argument_form(value: object) -> str:
+    """Describe the SDK-visible form without claiming access to HTTP source bytes."""
+    if value is MISSING:
+        return "missing"
+    if value is None:
+        return "null"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, Mapping):
+        return "object"
+    return "unsupported"
 
 
 @dataclass(slots=True)
@@ -183,6 +295,7 @@ class StreamAccumulator:
             if name is not None:
                 tool.name = name
             tool.arguments.append(arguments_delta)
+            tool.input_forms.add(_argument_form(arguments))
             events.append(
                 ToolCallDelta(
                     index,
@@ -218,6 +331,23 @@ class StreamAccumulator:
             )
         if not blocks:
             blocks.append(TextBlock(""))
+        if self._tools:
+            self._metadata[_ARGUMENT_EVIDENCE_FIELD] = {
+                "source": "litellm",
+                "calls": [
+                    {
+                        "index": index,
+                        "tool_call_id": tool.tool_call_id or f"litellm-tool-{index}",
+                        "provider_tool_call_id": tool.tool_call_id,
+                        "input_form": (
+                            next(iter(tool.input_forms)) if len(tool.input_forms) == 1 else "mixed"
+                        ),
+                        "generation_complete": self._finish is not FinishReason.LENGTH,
+                        "arguments": "".join(tool.arguments),
+                    }
+                    for index, tool in sorted(self._tools.items())
+                ],
+            }
         return ModelResponse(
             Message(MessageRole.ASSISTANT, tuple(blocks)),
             usage=self._usage_value,
@@ -235,6 +365,7 @@ class _StreamingTool:
     arguments: list[str] = field(default_factory=_empty_arguments)
     name: str | None = None
     tool_call_id: str | None = None
+    input_forms: set[str] = field(default_factory=lambda: set[str]())
 
     def require_name(self) -> str:
         if self.name is None:
@@ -242,19 +373,28 @@ class _StreamingTool:
         return self.name
 
 
-def synthetic_stream_events(response: ModelResponse) -> tuple[ModelStreamEvent, ...]:
-    """Create a valid stream lifecycle when a completion callable returns a final value."""
+def synthetic_stream_events(
+    response: ModelResponse, *, include_start: bool = True, include_tools: bool = True
+) -> tuple[ModelStreamEvent, ...]:
+    """Complete the lifecycle of an already converted final response.
 
-    events: list[ModelStreamEvent] = [
-        ModelStreamStarted(
-            model=response.model,
-            response_id=response.response_id,
-            provider_metadata=response.provider_metadata,
+    A backend that observed the original final value before conversion excludes
+    start and tool events here. That prevents duplicate parameters and avoids
+    replacing original text with serialization of repaired executable values.
+    """
+
+    events: list[ModelStreamEvent] = []
+    if include_start:
+        events.append(
+            ModelStreamStarted(
+                model=response.model,
+                response_id=response.response_id,
+                provider_metadata=response.provider_metadata,
+            )
         )
-    ]
     if response.text:
         events.append(TextDelta(response.text))
-    for index, tool in enumerate(response.tool_calls):
+    for index, tool in enumerate(response.tool_calls if include_tools else ()):
         events.append(
             ToolCallDelta(
                 index,

@@ -92,6 +92,27 @@ async def test_non_streaming_response_maps_text_tools_usage_and_metadata() -> No
     assert response.provider_metadata == {
         "region": "test",
         "system_fingerprint": "fingerprint",
+        "purrcept_tool_arguments": {
+            "source": "litellm",
+            "calls": (
+                {
+                    "index": 0,
+                    "tool_call_id": "call-1",
+                    "provider_tool_call_id": "call-1",
+                    "input_form": "string",
+                    "generation_complete": True,
+                    "arguments": '{"query":"purrcept"}',
+                },
+                {
+                    "index": 1,
+                    "tool_call_id": "litellm-tool-1",
+                    "provider_tool_call_id": None,
+                    "input_form": "object",
+                    "generation_complete": True,
+                    "arguments": {"path": "result.txt"},
+                },
+            ),
+        },
     }
     assert response.continuation == ModelContinuation(
         "fixture-provider",
@@ -326,7 +347,22 @@ def test_empty_tool_arguments_and_hidden_provider_metadata_are_supported() -> No
     response = convert_response(raw, requested_model="model")
 
     assert dict(response.tool_calls[0].arguments) == {}
-    assert response.provider_metadata == {"litellm_provider": "openai"}
+    assert response.provider_metadata == {
+        "litellm_provider": "openai",
+        "purrcept_tool_arguments": {
+            "source": "litellm",
+            "calls": (
+                {
+                    "index": 0,
+                    "tool_call_id": "call",
+                    "provider_tool_call_id": "call",
+                    "input_form": "null",
+                    "generation_complete": True,
+                    "arguments": None,
+                },
+            ),
+        },
+    }
 
 
 @pytest.mark.parametrize(

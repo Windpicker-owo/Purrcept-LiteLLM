@@ -1,3 +1,9 @@
+"""Verify streaming assembly, event ordering and request-owned cancellation.
+
+Injected streams exercise local failures and cleanup; the SDK mock-response
+case checks the default LiteLLM path without connecting to a provider.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -177,6 +183,27 @@ async def test_async_stream_maps_text_tool_fragments_usage_and_completion() -> N
     assert response.provider_metadata == {
         "system_fingerprint": "fp",
         "region": "test",
+        "purrcept_tool_arguments": {
+            "source": "litellm",
+            "calls": (
+                {
+                    "index": 0,
+                    "tool_call_id": "call-1",
+                    "provider_tool_call_id": "call-1",
+                    "input_form": "string",
+                    "generation_complete": True,
+                    "arguments": '{"city":"Boston"}',
+                },
+                {
+                    "index": 1,
+                    "tool_call_id": "call-2",
+                    "provider_tool_call_id": "call-2",
+                    "input_form": "object",
+                    "generation_complete": True,
+                    "arguments": '{"path":"result.txt"}',
+                },
+            ),
+        },
     }
     assert [(tool.id, tool.name, dict(tool.arguments)) for tool in response.tool_calls] == [
         ("call-1", "weather", {"city": "Boston"}),
@@ -348,8 +375,8 @@ async def test_final_response_is_promoted_to_a_synthetic_stream() -> None:
 
     assert [type(event) for event in events] == [
         ModelStreamStarted,
-        TextDelta,
         ToolCallDelta,
+        TextDelta,
         UsageUpdate,
         ModelStreamCompleted,
     ]
