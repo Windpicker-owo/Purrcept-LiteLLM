@@ -232,7 +232,16 @@ def _isolated_callback_type(
     ) -> None:
         """Preserve LiteLLM attributes before adding OpenInference UI semantics."""
 
-        base_set_attributes(callback, span, kwargs, response_obj)
+        request = _string_mapping(kwargs) or {}
+        native_response = response_obj
+        if request.get("call_type") in {"decisions", "adecisions"}:
+            # Compatibility: LiteLLM 1.104.2's decision response is a Pydantic
+            # value without the dict-like get() expected by its OTel callback.
+            # Convert only this observer's view; the model result stays intact.
+            dump = getattr(response_obj, "model_dump", None)
+            if callable(dump):
+                native_response = dump(mode="json")
+        base_set_attributes(callback, span, kwargs, native_response)
         try:
             _set_openinference_attributes(
                 span,
@@ -282,13 +291,30 @@ def _set_openinference_attributes(
         return
 
     request = _string_mapping(kwargs) or {}
-    input_summary = _last_message_summary(request.get("messages"))
+    is_decision = request.get("call_type") in {"decisions", "adecisions"}
+    if is_decision:
+        # LiteLLM's pre_call replaces input with the complete provider body.
+        # Both the original call and this logged form are valid observer inputs.
+        body = _string_mapping(request.get("input"))
+        decision_payload = body if body is not None and "questions" in body else request
+        input_summary = _openinference_value(
+            {
+                "input": decision_payload.get("input", decision_payload.get("state")),
+                "questions": decision_payload.get("questions"),
+            }
+        )
+    else:
+        input_summary = _last_message_summary(request.get("messages"))
     if input_summary is not None:
         input_value, input_mime_type = input_summary
         _safe_set_attribute(writable_span, "input.value", input_value)
         _safe_set_attribute(writable_span, "input.mime_type", input_mime_type)
 
-    output_summary = _first_response_summary(response_obj)
+    output_summary = (
+        _openinference_value(_get_value(response_obj, "answers"))
+        if is_decision
+        else _first_response_summary(response_obj)
+    )
     if output_summary is not None:
         output_value, output_mime_type = output_summary
         _safe_set_attribute(writable_span, "output.value", output_value)
@@ -391,7 +417,7 @@ def _get_value(container: object, key: str) -> object:
         return mapping.get(key)
     getter = getattr(container, "get", None)
     if not callable(getter):
-        return None
+        return getattr(container, key, None)
     try:
         return getter(key)
     except (KeyError, TypeError):

@@ -12,6 +12,32 @@ from purrcept_core.models import ModelRequestError, ToolCallDelta
 from purrcept_litellm._response import StreamAccumulator, convert_response
 
 
+def test_repair_failure_is_a_request_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A parser failure must not leak or become an empty executable argument object."""
+    import purrcept_litellm._response as mapping
+
+    def fail(value: str) -> object:
+        raise ValueError("invalid parser input")
+
+    monkeypatch.setattr(mapping, "repair_json_loads", fail)
+    with pytest.raises(ModelRequestError, match="could not be repaired") as captured:
+        convert_response(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "tool_calls": [
+                                {"function": {"name": "lookup", "arguments": "invalid"}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            requested_model="fixture",
+        )
+    assert isinstance(captured.value.__cause__, ValueError)
+
+
 @pytest.mark.parametrize("streamed", [False, True])
 @pytest.mark.parametrize(
     "arguments",

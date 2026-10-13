@@ -4,7 +4,11 @@
 `ModelBackend` 协议，把 Core 的统一模型请求映射到 LiteLLM Chat Completions，并将
 Provider 响应、工具调用、流式增量和错误重新归一化为 Core 类型。
 
-当前版本：`0.1.3`，对应 `purrcept_core >=0.5.1,<0.6.0`、`litellm >=1.100.0,<2`。
+决策模型使用独立的 `LiteLLMDecisionBackend`，支持 OpenAI Decisions 和 TypeSafe Jev。
+它通过 `DecisionModel → Decide` 执行一次非流式决策，返回概率、分类、评分或拒答。
+配置、限制及示例见[决策端点文档](docs/decisions.md)。
+
+当前版本：`0.2.0`，对应 `purrcept_core >=0.6.0,<0.7.0`、`litellm >=1.104.2,<2`。
 
 ## 安装
 

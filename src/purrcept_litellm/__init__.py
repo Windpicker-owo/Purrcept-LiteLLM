@@ -2,6 +2,7 @@
 
 from .backend import CompletionCallable, LiteLLMBackend
 from .config import PROVIDER_OPTIONS_KEY, LiteLLMConfig
+from .decision import DecisionCallable, LiteLLMDecisionBackend, LiteLLMDecisionConfig
 from .errors import map_litellm_error
 from .observability import (
     LiteLLMOpenTelemetryCallback,
@@ -14,13 +15,16 @@ from .observability import (
     create_opentelemetry_callback,
 )
 
-__version__ = "0.1.3"
+__version__ = "0.2.0"
 
 __all__ = [
     "PROVIDER_OPTIONS_KEY",
     "CompletionCallable",
+    "DecisionCallable",
     "LiteLLMBackend",
     "LiteLLMConfig",
+    "LiteLLMDecisionBackend",
+    "LiteLLMDecisionConfig",
     "LiteLLMOpenTelemetryCallback",
     "LiteLLMOpenTelemetryCompatibilityError",
     "LiteLLMOpenTelemetryConfig",

@@ -4,6 +4,10 @@ All notable changes to `purrcept_litellm` are documented here.
 
 ## Unreleased
 
+- Add LiteLLMDecisionBackend, typed decision conversion, and decision-aware OTel summaries.
+- Require Core 0.6.0 and LiteLLM 1.104.2; lock the validated SDK and share callback lifecycle
+  ownership across chat and decisions. Add mocked-HTTP SDK tests and text/image examples.
+
 - Normalize DeepSeek's native `prompt_cache_hit_tokens` when standard cache
   counters are unavailable, for both final responses and streamed usage. Preserve
   explicit standard zero counts and avoid counting cache hits twice in input totals.

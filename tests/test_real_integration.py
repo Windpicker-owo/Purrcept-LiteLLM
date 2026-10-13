@@ -12,7 +12,7 @@ from purrcept_core.models import (
     ModelStreamStarted,
 )
 
-from purrcept_litellm import LiteLLMBackend
+from purrcept_litellm import LiteLLMBackend, LiteLLMDecisionBackend
 
 _ENABLED = os.environ.get("PURRCEPT_LITELLM_RUN_INTEGRATION") == "1"
 
@@ -45,3 +45,25 @@ async def test_real_provider_streaming_round_trip() -> None:
     assert isinstance(events[0], ModelStreamStarted)
     assert isinstance(events[-1], ModelStreamCompleted)
     assert events[-1].response == response
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not _ENABLED or not os.environ.get("PURRCEPT_DECISION_MODEL"),
+    reason="explicit integration opt-in and PURRCEPT_DECISION_MODEL are required",
+)
+async def test_real_decision_round_trip() -> None:
+    """Check the provider contract without assuming a particular calibrated answer."""
+    from purrcept_core.models import DecisionRequest, PredicateQuestion
+
+    request = DecisionRequest(
+        "The package arrived with a broken handle.",
+        (PredicateQuestion("damage", "Does the customer report damage?"),),
+    )
+    response = await LiteLLMDecisionBackend(
+        api_key=os.environ.get("PURRCEPT_LITELLM_API_KEY"),
+        api_base=os.environ.get("PURRCEPT_LITELLM_API_BASE"),
+        timeout=60,
+    ).decide(request, model=os.environ["PURRCEPT_DECISION_MODEL"])
+    response.validate_for(request)
+    assert response.answer("damage").name == "damage"

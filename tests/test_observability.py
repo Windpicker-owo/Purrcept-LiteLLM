@@ -23,9 +23,7 @@ from purrcept_litellm import (
     LiteLLMOpenTelemetryDependencyError,
     create_opentelemetry_callback,
 )
-from purrcept_litellm.backend import (
-    _RequestCallbackCompletion,  # pyright: ignore[reportPrivateUsage]
-)
+from purrcept_litellm._callbacks import RequestCallbackCompletion
 
 from .helpers import CaptureCompletion, text_response
 
@@ -60,6 +58,22 @@ class _FakeSpan:
 
         self.attributes[key] = value
         self.writes.append((key, value))
+
+
+def test_decision_observer_accepts_plain_mapping_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Embedding seams may supply a dict instead of LiteLLM's Pydantic response."""
+    _install_fake_imports(monkeypatch)
+    span = _FakeSpan()
+    callback = create_opentelemetry_callback(
+        LiteLLMOpenTelemetryConfig(capture_message_content="SPAN_ONLY")
+    )
+    cast(_FakeOpenTelemetry, callback).set_attributes(
+        span,
+        {"call_type": "adecisions", "input": "evidence", "questions": []},
+        {"answers": [{"type": "refusal", "name": "q"}]},
+    )
+    assert json.loads(cast(str, span.attributes["input.value"]))["input"] == "evidence"
+    assert json.loads(cast(str, span.attributes["output.value"]))[0]["type"] == "refusal"
 
 
 class _RejectingEnrichmentSpan(_FakeSpan):
@@ -763,13 +777,13 @@ async def test_backend_selects_custom_logger_success_and_failure_hooks() -> None
 async def test_request_completion_covers_noncallable_and_sync_hooks() -> None:
     """Preserve LiteLLM identifiers while joining callable sync results."""
 
-    identifier_completion = _RequestCallbackCompletion(("custom-logger",))
+    identifier_completion = RequestCallbackCompletion(("custom-logger",))
     assert identifier_completion.success_callbacks == ["custom-logger"]
     assert identifier_completion.failure_callbacks == ["custom-logger"]
     await identifier_completion.wait()
 
     callback = _SyncSuccessCallback()
-    hook_completion = _RequestCallbackCompletion((callback,))
+    hook_completion = RequestCallbackCompletion((callback,))
     success = cast(
         Callable[[object], Awaitable[object]],
         hook_completion.success_callbacks[0],
@@ -792,7 +806,7 @@ async def test_request_completion_joins_async_failure_hooks(raises: bool) -> Non
         if raises:
             raise RuntimeError("ignored callback failure")
 
-    completion = _RequestCallbackCompletion((callback,))
+    completion = RequestCallbackCompletion((callback,))
     failure = completion.failure_callbacks[0]
     assert callable(failure)
     failure()
@@ -807,7 +821,7 @@ async def test_request_completion_signals_when_sync_failure_hook_raises() -> Non
     def fail(*_args: object, **_kwargs: object) -> NoReturn:
         raise RuntimeError("sync callback failure")
 
-    completion = _RequestCallbackCompletion((fail,))
+    completion = RequestCallbackCompletion((fail,))
     failure = completion.failure_callbacks[0]
     assert callable(failure)
     with pytest.raises(RuntimeError, match="sync callback failure"):

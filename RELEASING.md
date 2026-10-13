@@ -2,7 +2,7 @@
 
 发布 GitHub Release 后，`.github/workflows/publish.yml` 自动构建并发布到 PyPI。
 仅推送代码或 tag 不会发布。Release tag 必须与 `pyproject.toml` 中的版本完全对应，
-格式为 `v版本号`；本次为 `v0.1.3`。
+格式为 `v版本号`；本次为 `v0.2.0`。
 
 ## 首次配置
 
@@ -22,7 +22,7 @@ GitHub 仓库须有 `pypi` Environment，无需保存长期 PyPI token。
 ## 发布步骤
 
 1. 更新包版本、锁文件、README 和 CHANGELOG，提交并推送。
-2. 确保声明的 Core 版本已在 PyPI 发布。本次至少需要 `purrcept_core 0.5.1`。
+2. 确保声明的 Core 版本已在 PyPI 发布。本次至少需要 `purrcept_core 0.6.0`。
 3. 在该提交创建对应 tag 并发布 GitHub Release。
 4. 工作流校验版本，使用 `uv sync --no-sources` 安装公开依赖，运行 Ruff、Pyright 和
    离线测试，执行现有 100% 覆盖率门禁，然后构建 sdist 及由 sdist 构建的 wheel。
