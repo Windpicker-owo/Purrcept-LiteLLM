@@ -55,9 +55,6 @@ dev = [
   "ruff>=0.9",
 ]
 
-[tool.uv.sources]
-purrcept_core = { path = "../purrcept_core", editable = true }
-
 [tool.hatch.build.targets.wheel]
 packages = ["src/purrcept_litellm"]
 

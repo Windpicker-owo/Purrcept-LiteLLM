@@ -2,7 +2,10 @@
 
 All notable changes to `purrcept_litellm` are documented here.
 
-## Unreleased
+## 0.2.0 - 2026-10-21
+
+- Resolve Core from PyPI in development and distribution installs; remove the sibling
+  editable source override so clean environments use the same dependency contract.
 
 - Add LiteLLMDecisionBackend, typed decision conversion, and decision-aware OTel summaries.
 - Require Core 0.6.0 and LiteLLM 1.104.2; lock the validated SDK and share callback lifecycle

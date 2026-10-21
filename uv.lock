@@ -1380,23 +1380,13 @@ wheels = [
 [[package]]
 name = "purrcept-core"
 version = "0.6.0"
-source = { editable = "../purrcept_core" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-
-[package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.12,<3" }]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "build", specifier = ">=1.2.2" },
-    { name = "coverage", extras = ["toml"], specifier = ">=7.6" },
-    { name = "pyright", specifier = ">=1.1.390" },
-    { name = "pytest", specifier = ">=8.3" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
-    { name = "pytest-cov", specifier = ">=6" },
-    { name = "ruff", specifier = ">=0.9" },
+sdist = { url = "https://files.pythonhosted.org/packages/2d/bf/fea301a752a7745646c9e10aa327638c68ed3faf800fae9f5fe6baf1d0a6/purrcept_core-0.6.0.tar.gz", hash = "sha256:a1b5a3581f1f95a6c7813f14284cdbe4566d1f53cb9d5ef8cacd05e0d6a80981", size = 240191, upload-time = "2026-10-21T15:10:27.954Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/49/2a672e0aef5414375c23cdbe445ccf851c82b420506e2f8fc2539a20fc1e/purrcept_core-0.6.0-py3-none-any.whl", hash = "sha256:e29f635e88865810b63ef28f908937d65d3fff962c5867351d20521481435f5c", size = 113859, upload-time = "2026-10-21T15:10:26.736Z" },
 ]
 
 [[package]]
@@ -1437,7 +1427,7 @@ requires-dist = [
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.28,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.28,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.28,<2" },
-    { name = "purrcept-core", editable = "../purrcept_core" },
+    { name = "purrcept-core", specifier = ">=0.6.0,<0.7.0" },
 ]
 provides-extras = ["otel"]
 
