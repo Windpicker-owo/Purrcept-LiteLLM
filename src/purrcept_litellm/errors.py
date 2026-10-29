@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from math import isfinite
 from typing import cast
 
-import litellm
 from purrcept_core.models import (
     ModelAuthenticationError,
     ModelContextWindowError,
@@ -62,6 +61,10 @@ def map_litellm_error(error: Exception, *, model: str) -> ModelError:
 
 
 def _is_instance(error: Exception, *names: str) -> bool:
+    # Transport exception classes are needed only after an actual failed call.
+    # Importing the public adapter or its compilers must not load remote metadata.
+    import litellm
+
     classes: list[type[object]] = []
     for name in names:
         candidate = getattr(litellm, name, None)

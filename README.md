@@ -8,7 +8,18 @@ Provider 响应、工具调用、流式增量和错误重新归一化为 Core �
 它通过 `DecisionModel → Decide` 执行一次非流式决策，返回概率、分类、评分或拒答。
 配置、限制及示例见[决策端点文档](docs/decisions.md)。
 
-当前版本：`0.2.0`，对应 `purrcept_core >=0.6.0,<0.7.0`、`litellm >=1.104.2,<2`。
+当前版本：`0.2.1`，对应 `purrcept_core >=0.6.0,<0.7.0`、`litellm >=1.104.2,<2`。
+
+## 无传输副作用的请求编译
+
+`purrcept_litellm.compilation` 公开 `compile_request`、`compile_decision` 和
+`compiler_identity(kind)`。两类编译器与实际后端共用实现，接收对应 Core 请求和
+`LiteLLMConfig`／`LiteLLMDecisionConfig`，返回按发送顺序组装的原生 payload。
+调用方仍负责排除传输凭据后再存证，不应把完整配置直接写入日志。
+
+导入适配库、编译请求和读取身份均不加载 LiteLLM 传输 SDK，也不访问远端元数据。
+身份包含安装版本、编译协议及共享转换代码摘要；进程内缓存，安装源码在进程运行
+期间必须保持不变。身份变化时，调用者必须失效此前的容量用量锚点。
 
 ## 安装
 
