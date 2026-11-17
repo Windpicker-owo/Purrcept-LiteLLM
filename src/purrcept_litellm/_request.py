@@ -178,32 +178,35 @@ def _reminder_message(reminder: SystemReminder) -> dict[str, object]:
 
 
 def _conversation_messages(history: Sequence[Message]) -> list[dict[str, object]]:
-    """Keep tool responses adjacent, then expose their images in a user media message.
+    """Keep tool responses adjacent, then expose their media in a user message.
 
     Compatibility: Chat Completions tool content accepts text parts only. Core
-    retains images inside ToolResultBlock; this transport projection moves only
-    pixels into a labelled companion message without changing stored history.
-    Images must wait until every adjacent tool result has been emitted, since
+    retains media inside ToolResultBlock; this transport projection moves only
+    media into a labelled companion message without changing stored history.
+    Attachments must wait until every adjacent tool result has been emitted, since
     a user message between responses to parallel tool calls breaks the protocol.
     """
 
     messages: list[dict[str, object]] = []
-    images: list[ContentBlock] = []
+    pending_media: list[ContentBlock] = []
     for message in history:
         if message.role is MessageRole.TOOL:
             results, attachments = _tool_result_messages(message)
             messages.extend(results)
-            images.extend(attachments)
+            pending_media.extend(attachments)
         else:
-            if images:
+            if pending_media:
                 messages.append(
-                    {"role": "user", "content": _content_value(images, field_name="tool images")}
+                    {
+                        "role": "user",
+                        "content": _content_value(pending_media, field_name="tool media"),
+                    }
                 )
-                images.clear()
+                pending_media.clear()
             messages.append(_chat_message(message))
-    if images:
+    if pending_media:
         messages.append(
-            {"role": "user", "content": _content_value(images, field_name="tool images")}
+            {"role": "user", "content": _content_value(pending_media, field_name="tool media")}
         )
     return messages
 
@@ -268,27 +271,31 @@ def _chat_message(message: Message) -> dict[str, object]:
 def _tool_result_messages(
     message: Message,
 ) -> tuple[tuple[dict[str, object], ...], tuple[ContentBlock, ...]]:
-    """Separate tool text from visual attachments while preserving call identity and errors."""
+    """Separate tool text from media attachments while preserving call identity and errors."""
 
     results: list[dict[str, object]] = []
-    images: list[ContentBlock] = []
+    attachments: list[ContentBlock] = []
     for block in message.content:
         if not isinstance(block, ToolResultBlock):
             raise ModelRequestError(
                 "tool messages may contain only ToolResultBlock values.",
                 provider="litellm",
             )
-        text_parts = tuple(part for part in block.content if not isinstance(part, ImageBlock))
-        image_parts = tuple(part for part in block.content if isinstance(part, ImageBlock))
+        text_parts = tuple(
+            part for part in block.content if not isinstance(part, (ImageBlock, AudioBlock))
+        )
+        media_parts = tuple(
+            part for part in block.content if isinstance(part, (ImageBlock, AudioBlock))
+        )
         content = _content_value(text_parts, field_name="tool result")
-        if image_parts:
+        if media_parts:
             status = " (tool error)" if block.is_error else ""
-            images.append(
-                TextBlock(f"Visual attachments from tool result {block.tool_call_id}{status}:")
+            attachments.append(
+                TextBlock(f"Media attachments from tool result {block.tool_call_id}{status}:")
             )
-            images.extend(image_parts)
+            attachments.extend(media_parts)
         if block.is_error:
-            # Images already live in the companion message; tool content is text-only.
+            # Media already live in the companion message; tool content is text-only.
             content = f"[tool_error]\n{content}"
         payload: dict[str, object] = {
             "role": "tool",
@@ -298,7 +305,7 @@ def _tool_result_messages(
         if message.name is not None:
             payload["name"] = message.name
         results.append(payload)
-    return tuple(results), tuple(images)
+    return tuple(results), tuple(attachments)
 
 
 def _content_value(

@@ -8,6 +8,8 @@ from typing import cast
 
 import pytest
 from purrcept_core.models import (
+    AudioBlock,
+    AudioBytes,
     CacheMode,
     ContentBlock,
     ImageBlock,
@@ -356,7 +358,7 @@ async def test_empty_tool_result_and_multimodal_error_are_supported() -> None:
     assert messages[1]["content"] == "[tool_error]\n"
     assert messages[2]["role"] == "user"
     assert messages[2]["content"] == [
-        {"type": "text", "text": "Visual attachments from tool result image (tool error):"},
+        {"type": "text", "text": "Media attachments from tool result image (tool error):"},
         {
             "type": "image_url",
             "image_url": {"url": "https://example.invalid/a.png"},
@@ -404,7 +406,7 @@ async def test_tool_images_follow_all_parallel_results_without_mutating_history(
     assert messages[1]["tool_call_id"] == "first" and messages[1]["content"] == "captured"
     assert messages[2]["tool_call_id"] == "second" and messages[2]["content"] == "read done"
     assert messages[3]["content"] == [
-        {"type": "text", "text": "Visual attachments from tool result first:"},
+        {"type": "text", "text": "Media attachments from tool result first:"},
         {"type": "text", "text": "tool screenshot"},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,cGl4ZWxz"}},
     ]
@@ -413,6 +415,51 @@ async def test_tool_images_follow_all_parallel_results_without_mutating_history(
     assert request.messages == history
     tool_result = history[1].content[0]
     assert isinstance(tool_result, ToolResultBlock) and tool_result.content[1] is image
+
+
+@pytest.mark.parametrize("is_error", [False, True])
+@pytest.mark.parametrize("with_image", [False, True])
+async def test_tool_audio_is_native_user_media_after_all_parallel_results(
+    is_error: bool, with_image: bool
+) -> None:
+    """Tool text never contains encoded audio; mixed media keep their relative order."""
+    completion = CaptureCompletion(text_response())
+    backend = LiteLLMBackend(completion=completion)
+    audio = AudioBlock(AudioBytes(b"audio", "audio/wav"), alt_text="recording")
+    media = (
+        (ImageBlock(ImageUrl("https://example.invalid/a.png")), audio) if with_image else (audio,)
+    )
+    history = (
+        Message(
+            MessageRole.ASSISTANT,
+            (ToolCallBlock("first", "listen"), ToolCallBlock("second", "read")),
+        ),
+        Message(
+            MessageRole.TOOL,
+            (ToolResultBlock("first", content=(TextBlock("loaded"), *media), is_error=is_error),),
+        ),
+        Message(MessageRole.TOOL, (ToolResultBlock("second", content=(TextBlock("done"),)),)),
+    )
+    await backend.generate(
+        ModelRequest(history, cache=PromptCachePolicy(mode=CacheMode.DISABLED)), model="model"
+    )
+    messages = cast(list[dict[str, object]], completion.calls[0]["messages"])
+    assert [item["role"] for item in messages] == ["assistant", "tool", "tool", "user"]
+    assert messages[1]["content"] == ("[tool_error]\nloaded" if is_error else "loaded")
+    assert messages[2]["content"] == "done"
+    parts = cast(list[dict[str, object]], messages[3]["content"])
+    assert [part["type"] for part in parts] == (
+        ["text", "image_url", "text", "input_audio"]
+        if with_image
+        else ["text", "text", "input_audio"]
+    )
+    assert parts[-1] == {
+        "type": "input_audio",
+        "input_audio": {"data": "YXVkaW8=", "format": "wav"},
+    }
+    assert history[1].content[0] == ToolResultBlock(
+        "first", content=(TextBlock("loaded"), *media), is_error=is_error
+    )
 
 
 async def test_prompt_cache_marks_instruction_or_tool_best_effort() -> None:
