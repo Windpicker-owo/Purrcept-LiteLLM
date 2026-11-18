@@ -23,6 +23,7 @@ from importlib import import_module
 from typing import NoReturn, Protocol, cast
 
 from purrcept_core.models import (
+    CacheMode,
     JsonValue,
     ModelEventSink,
     ModelRequest,
@@ -55,6 +56,10 @@ class LiteLLMBackend:
     lists because LiteLLM consumes and mutates those request-local lists while
     classifying synchronous and asynchronous callback hooks. The backend never
     registers callbacks in LiteLLM's process-global callback collections.
+
+    ``cache_mode`` defaults to AUTO and does not request explicit cache objects.
+    Set PREFER or EXPLICIT to mark reusable prompt boundaries, or DISABLED to
+    omit adapter cache hints. Non-AUTO request policies override this default.
     """
 
     __slots__ = ("_await_callback_completion", "_callbacks", "_completion", "_config")
@@ -66,6 +71,7 @@ class LiteLLMBackend:
         api_base: str | None = None,
         api_version: str | None = None,
         timeout: float | None = None,
+        cache_mode: CacheMode = CacheMode.AUTO,
         allow_strict_prompt_cache: bool = False,
         default_options: Mapping[str, JsonValue] | None = None,
         callbacks: Sequence[object] = (),
@@ -76,6 +82,7 @@ class LiteLLMBackend:
             api_base=api_base,
             api_version=api_version,
             timeout=timeout,
+            cache_mode=cache_mode,
             allow_strict_prompt_cache=allow_strict_prompt_cache,
             default_options={} if default_options is None else default_options,
         )

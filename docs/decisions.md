@@ -46,8 +46,9 @@ LiteLLM 的决策响应不提供聊天回调依赖的 get 方法，因此观测�
 
 ## 已知标准化边界
 
-LiteLLM 1.104.2 会把部分缺失或类型不匹配的上游答案转为 refusal，并在部分概率转换中
-补零。Core 与适配器能验证 SDK 返回的值域和对应关系，无法恢复被丢弃的原始信息。
+LiteLLM 1.109.1 会把部分缺失或类型不匹配的上游答案转为 refusal，但不会为 TypeSafe
+缺失的 choice 概率项补零；不完整的分布会被 Core 拒绝。Core 与适配器能验证 SDK
+返回的值域和对应关系，无法恢复被丢弃的原始信息。
 `tests/test_decision_sdk.py` 使用真实 SDK 和模拟 HTTP 固定这些行为，不访问真实供应商。
 
 可注入 `decision=` 异步 callable 进行离线测试，它须返回 OpenAI Decisions 形状。

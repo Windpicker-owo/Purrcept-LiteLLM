@@ -2,6 +2,18 @@
 
 All notable changes to `purrcept_litellm` are documented here.
 
+## 0.2.3 - Unreleased
+
+- Require LiteLLM 1.109.1 and update the validated SDK lock.
+- Add backend-level `cache_mode`. Non-AUTO request policies override this default;
+  AUTO no longer injects explicit cache breakpoints unless the backend opts in.
+  DISABLED omits adapter hints without promising to disable provider-side implicit
+  caching. PREFER and EXPLICIT retain stable instruction, tool and history markers.
+- Reject strict AUTO caching without an explicit cache policy instead of promising
+  provider-side implicit cache behavior that the adapter cannot enforce.
+- Validate the updated TypeSafe SDK behavior: missing choice probabilities remain
+  incomplete and are rejected by Core instead of being silently filled with zero.
+
 ## 0.2.0 - 2026-10-21
 
 - Resolve Core from PyPI in development and distribution installs; remove the sibling

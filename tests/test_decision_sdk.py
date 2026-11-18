@@ -144,8 +144,10 @@ async def test_openai_sdk_round_trip_with_joined_callback(monkeypatch: pytest.Mo
     assert callback.success[0]["call_type"] == "adecisions"
 
 
-async def test_jev_sdk_converts_types_and_records_upstream_defaults(
+@pytest.mark.parametrize("complete_probabilities", [False, True])
+async def test_jev_sdk_converts_types_without_inventing_missing_probabilities(
     monkeypatch: pytest.MonkeyPatch,
+    complete_probabilities: bool,
 ) -> None:
     captured = mock_http(
         monkeypatch,
@@ -158,20 +160,27 @@ async def test_jev_sdk_converts_types_and_records_upstream_defaults(
                     "type": "choice",
                     "choice": "true",
                     "confidence": 1,
-                    "probabilities": {"true": 1},
+                    "probabilities": {"true": 1, "false": 0}
+                    if complete_probabilities
+                    else {"true": 1},
                 },
                 "urgency": {
                     "type": "score",
                     "score": 0,
                     "confidence": 1,
                     "legend": {"0": "low", "1": "high"},
-                    "probabilities": {"0": 1},
+                    "probabilities": {"0": 1, "1": 0},
                 },
-                # Missing restricted is normalized to refusal by LiteLLM 1.104.2.
+                # Missing answers become refusals, but missing probabilities are
+                # no longer fabricated as zero by the current SDK.
             },
         },
     )
     backend = LiteLLMDecisionBackend(api_key="test-key")
+    if not complete_probabilities:
+        with pytest.raises(DecisionResponseError, match="declared options"):
+            await asyncio.wait_for(backend.decide(request(), model="typesafe/jev-latest"), 5)
+        return
     result = await asyncio.wait_for(backend.decide(request(), model="typesafe/jev-latest"), 5)
     assert captured[0].url.path == "/v1/systemone"
     body = json.loads(captured[0].content)

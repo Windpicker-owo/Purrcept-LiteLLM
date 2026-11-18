@@ -380,9 +380,11 @@ def _apply_prompt_cache(
 ) -> None:
     """Place stable, tool, and growing-history cache breakpoints.
 
-    ``AUTO`` is this adapter's default and matches ``PREFER`` / ``EXPLICIT``:
-    best-effort hints on the static contract, the last tool, and the growing
-    transcript. A single System breakpoint caches only the static contract,
+    AUTO inherits the backend default; when both are AUTO, no explicit cache
+    hints are emitted. Only PREFER / EXPLICIT mark the static contract, the last
+    tool, and the growing transcript. This opt-in matters for providers such as
+    Gemini, where a breakpoint starts a separate, potentially unsupported cache
+    creation request. A single System breakpoint caches only the static contract,
     which is especially wasteful for a long-lived Entity whose tool schema and
     transcript are also repeated. The three targets below stay within the
     common four-breakpoint provider limit.
@@ -393,7 +395,8 @@ def _apply_prompt_cache(
     """
 
     cache = request.cache
-    if cache.mode is CacheMode.DISABLED:
+    mode = config.cache_mode if cache.mode is CacheMode.AUTO else cache.mode
+    if mode is CacheMode.DISABLED:
         return
     if cache.strict and not config.allow_strict_prompt_cache:
         raise ModelRequestError(
@@ -401,6 +404,13 @@ def _apply_prompt_cache(
             "allow_strict_prompt_cache=True) and a compatible provider.",
             provider="litellm",
         )
+    if mode is CacheMode.AUTO:
+        if cache.strict:
+            raise ModelRequestError(
+                "strict prompt caching requires PREFER or EXPLICIT cache mode.",
+                provider="litellm",
+            )
+        return
 
     breakpoints = 0
     instruction_messages = messages[: len(request.instructions)]

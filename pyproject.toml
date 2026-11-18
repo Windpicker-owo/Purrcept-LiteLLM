@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "purrcept_litellm"
-version = "0.2.2"
+version = "0.2.3"
 description = "LiteLLM provider backend for purrcept_core."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
 ]
 dependencies = [
   "json-repair>=0.58,<1",
-  "litellm>=1.104.2,<2",
+  "litellm>=1.109.1,<2",
   "purrcept_core>=0.6.0,<0.7.0",
 ]
 

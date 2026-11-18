@@ -25,7 +25,6 @@ async def test_audio_uses_native_content_block(mime: str, format: str, caption: 
         *([{"type": "text", "text": caption}] if caption else []),
         {
             "type": "input_audio",
-            "cache_control": {"type": "ephemeral"},
             "input_audio": {
                 "data": base64.b64encode(b"audio").decode(),
                 "format": format,

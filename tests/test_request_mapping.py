@@ -671,8 +671,8 @@ async def test_instruction_and_tail_reminders_are_user_messages() -> None:
     assert messages[3]["content"] == "tail reminder"
 
 
-async def test_auto_cache_matches_prefer_breakpoints() -> None:
-    """AUTO is this adapter's default and uses the same explicit breakpoints as PREFER."""
+async def test_auto_cache_leaves_explicit_cache_creation_to_the_caller() -> None:
+    """AUTO keeps prompt order without forcing a provider-side cache object."""
 
     completion = CaptureCompletion(text_response())
     request = ModelRequest(
@@ -691,11 +691,46 @@ async def test_auto_cache_matches_prefer_breakpoints() -> None:
 
     messages = cast(list[dict[str, object]], completion.calls[0]["messages"])
     assert messages[0]["content"] == "stable"
-    assert messages[0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in messages[0]
     assert messages[1]["content"] == "hello"
-    assert messages[1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in messages[1]
     assert messages[2]["content"] == "volatile tail"
     assert "cache_control" not in messages[2]
+
+
+@pytest.mark.parametrize("backend_mode", list(CacheMode))
+@pytest.mark.parametrize("request_mode", list(CacheMode))
+async def test_request_cache_policy_overrides_backend_default(
+    backend_mode: CacheMode, request_mode: CacheMode
+) -> None:
+    """Only AUTO inherits a backend policy; explicit per-request choices remain local."""
+    completion = CaptureCompletion(text_response())
+    backend = LiteLLMBackend(cache_mode=backend_mode, completion=completion)
+    request = ModelRequest(
+        (Message.user("hello"),),
+        instructions=(SystemInstruction.from_text("stable"),),
+        tools=(ToolSpec("lookup"),),
+        cache=PromptCachePolicy(mode=request_mode),
+    )
+    await backend.generate(request, model="model")
+    effective_mode = backend_mode if request_mode is CacheMode.AUTO else request_mode
+    marked = effective_mode in (CacheMode.PREFER, CacheMode.EXPLICIT)
+    messages = cast(list[dict[str, object]], completion.calls[0]["messages"])
+    tools = cast(list[dict[str, object]], completion.calls[0]["tools"])
+    assert all(("cache_control" in message) is marked for message in messages)
+    assert ("cache_control" in tools[0]) is marked
+    assert backend.config.cache_mode is backend_mode
+    assert request.cache.mode is request_mode
+
+
+async def test_strict_auto_cache_does_not_promise_implicit_provider_caching() -> None:
+    """An explicit backend capability cannot turn implicit caching into a guarantee."""
+    backend = LiteLLMBackend(
+        allow_strict_prompt_cache=True, completion=CaptureCompletion(text_response())
+    )
+    request = ModelRequest((Message.user("hello"),), cache=PromptCachePolicy(strict=True))
+    with pytest.raises(ModelRequestError, match="PREFER or EXPLICIT"):
+        await backend.generate(request, model="model")
 
 
 async def test_disabled_cache_does_not_modify_messages() -> None:

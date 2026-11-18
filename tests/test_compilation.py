@@ -4,6 +4,22 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from importlib.metadata import version
+
+import pytest
+
+from purrcept_litellm.compilation import compiler_identity
+
+
+def test_compiler_identity_is_stable_and_separates_request_kinds() -> None:
+    """Capacity anchors distinguish the two compilers and the installed SDK version."""
+    generation = compiler_identity("generation")
+    assert generation == compiler_identity("generation")
+    assert generation != compiler_identity("decision")
+    assert f"litellm/{version('litellm')}:" in generation
+    assert len(generation.rsplit(":", 1)[-1]) == 64
+    with pytest.raises(ValueError, match="compilation kind"):
+        compiler_identity("unsupported")
 
 
 def test_public_compilers_and_identity_do_not_import_transport_or_send_http() -> None:

@@ -8,7 +8,7 @@ Provider 响应、工具调用、流式增量和错误重新归一化为 Core �
 它通过 `DecisionModel → Decide` 执行一次非流式决策，返回概率、分类、评分或拒答。
 配置、限制及示例见[决策端点文档](docs/decisions.md)。
 
-当前版本：`0.2.2`，对应 `purrcept_core >=0.6.0,<0.7.0`、`litellm >=1.104.2,<2`。
+当前版本：`0.2.3`，对应 `purrcept_core >=0.6.0,<0.7.0`、`litellm >=1.109.1,<2`。
 
 ## 无传输副作用的请求编译
 
@@ -201,12 +201,16 @@ Core 的稳定协议。
   管理。只有 `SystemInstruction` 使用 `system`。
 - `INSTRUCTIONS` placement 仍插在对话历史之前，但角色是 `user`。`TAIL` / `AUTO` 跟在
   历史之后。相对顺序保持 Core 编译结果。
-- `cache="auto"`（Adapter 默认，等同 `prefer`）与 `cache="explicit"` 会在稳定
-  instruction、最后一个 tool、以及不断增长的对话历史上添加 LiteLLM `cache_control`
-  提示。Provider 是否支持和如何计费由 Provider 决定。
+- `auto` 默认不添加显式缓存标记，保留服务商自身的自动缓存行为。这样不会仅因
+  添加缓存提示，就为不支持显式缓存的 Gemini 模型发起 `cachedContents` 创建请求。
+- 后端的 `cache_mode` 指定请求使用 `AUTO` 时的默认策略；单次请求通过
+  `PromptCachePolicy(mode=...)` 选择非 `AUTO` 策略时优先于后端配置。
+- `prefer` 与 `explicit` 会在稳定 instruction、最后一个 tool、以及不断增长的
+  对话历史上添加 LiteLLM `cache_control` 提示。它们都需要目标模型支持显式缓存；
+  不支持时保留服务商报错，不会隐式重发请求。Provider 是否支持和如何计费由 Provider 决定。
 - reminder（含 `INSTRUCTIONS` 前置与 `TAIL` / `AUTO` 尾部）从不打显式缓存标记。它们是
   请求局部、常常易变的控制文本；标记它们只会制造几乎不会命中的 cache write。
-- `cache="disabled"` 不添加任何 `cache_control`。
+- `disabled` 不添加任何 `cache_control`；这不保证关闭服务商自身的隐式缓存。
 - 缓存用量优先读取 `cache_read_input_tokens`，其次读取
   `prompt_tokens_details.cached_tokens`；两者都没有有效计数时，兼容 DeepSeek 原生
   `prompt_cache_hit_tokens`。明确返回的 `0` 不会被回退值覆盖。缓存命中是输入 token
@@ -220,6 +224,22 @@ Core 的稳定协议。
   reminder 不会因 Provider 保存了旧状态而泄漏到后续轮次。
 - 自定义 LiteLLM Provider 若在 `provider_specific_fields.purrcept_continuation` 返回
   `{provider, data}`，插件会将其恢复为 Core 的不透明 continuation，供显式策略使用。
+
+例如，为不支持显式缓存的模型禁用适配层缓存提示，再按需为单次请求开启：
+
+```python
+from purrcept_core.models import CacheMode, Message, ModelRequest, PromptCachePolicy
+from purrcept_litellm import LiteLLMBackend
+
+backend = LiteLLMBackend(cache_mode=CacheMode.DISABLED)
+request = ModelRequest((Message.user("你好"),))  # AUTO 继承后端的 DISABLED。
+
+# 仅对确认支持显式缓存的目标模型使用此请求策略。
+explicit_request = ModelRequest(
+    (Message.user("请分析这份长文档……"),),
+    cache=PromptCachePolicy(mode=CacheMode.EXPLICIT),
+)
+```
 
 ## 真实 Provider 验证
 

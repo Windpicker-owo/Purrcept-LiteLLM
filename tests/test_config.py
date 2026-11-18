@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
-from purrcept_core.models import JsonValue
+from purrcept_core.models import CacheMode, JsonValue
 
 from purrcept_litellm import LiteLLMBackend, LiteLLMConfig
 
@@ -16,6 +16,7 @@ def test_config_is_frozen_and_takes_a_deep_snapshot() -> None:
         api_base="https://example.invalid/v1",
         api_version="2026-07-28",
         timeout=30,
+        cache_mode=CacheMode.EXPLICIT,
         allow_strict_prompt_cache=True,
         default_options=nested,
     )
@@ -25,6 +26,7 @@ def test_config_is_frozen_and_takes_a_deep_snapshot() -> None:
     assert config.api_base == "https://example.invalid/v1"
     assert config.api_version == "2026-07-28"
     assert config.timeout == 30
+    assert config.cache_mode is CacheMode.EXPLICIT
     assert config.allow_strict_prompt_cache is True
     assert config.default_options["headers"] == {"x-tenant": "alpha"}
     assert config.default_options["tags"] == ("one",)
@@ -47,6 +49,7 @@ def test_config_is_frozen_and_takes_a_deep_snapshot() -> None:
         ({"timeout": cast(float, True)}, TypeError, "timeout"),
         ({"timeout": float("inf")}, ValueError, "finite"),
         ({"timeout": 0}, ValueError, "greater than zero"),
+        ({"cache_mode": "unsupported"}, ValueError, "CacheMode"),
         (
             {"allow_strict_prompt_cache": cast(bool, 1)},
             TypeError,
@@ -97,7 +100,13 @@ def test_backend_validates_completion_callable() -> None:
 
 
 def test_backend_exposes_its_immutable_config() -> None:
-    backend = LiteLLMBackend(api_base="https://example.invalid")
+    backend = LiteLLMBackend(api_base="https://example.invalid", cache_mode=CacheMode.DISABLED)
 
     assert backend.config.api_base == "https://example.invalid"
+    assert backend.config.cache_mode is CacheMode.DISABLED
     assert backend.callbacks == ()
+
+
+def test_config_normalizes_string_cache_mode() -> None:
+    """Serialized caller configuration resolves to the same immutable enum policy."""
+    assert LiteLLMConfig(cache_mode=cast(CacheMode, "prefer")).cache_mode is CacheMode.PREFER

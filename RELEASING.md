@@ -2,7 +2,7 @@
 
 发布 GitHub Release 后，`.github/workflows/publish.yml` 自动构建并发布到 PyPI。
 仅推送代码或 tag 不会发布。Release tag 必须与 `pyproject.toml` 中的版本完全对应，
-格式为 `v版本号`；本次为 `v0.2.0`。
+格式为 `v版本号`；本次为 `v0.2.3`。
 
 ## 首次配置
 
