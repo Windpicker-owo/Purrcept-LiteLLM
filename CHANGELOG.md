@@ -2,8 +2,11 @@
 
 All notable changes to `purrcept_litellm` are documented here.
 
-## 0.2.3 - Unreleased
+## 0.2.3 - 2026-12-15
 
+- Expose request and decision compilation without contacting a provider.
+  Callers can use the compiler identity to invalidate cached estimates.
+- Forward audio from tool results in a user media message alongside images.
 - Require LiteLLM 1.109.1 and update the validated SDK lock.
 - Add backend-level `cache_mode`. Non-AUTO request policies override this default;
   AUTO no longer injects explicit cache breakpoints unless the backend opts in.
